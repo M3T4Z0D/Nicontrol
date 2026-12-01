@@ -58,3 +58,23 @@ Description: Open-source Control Center & System Tray for Nitro laptops on Linux
  on Linux. Provides power mode switching (Auto / Turbo / Fan Curve),
  fine-grained manual fan control, and live CPU/GPU telemetry.
 
+Package: nicontrol
+Version: 0.3.2-1
+Architecture: amd64
+Maintainer: Nicontrol Contributors
+Installed-Size: 11667
+Depends: libc6 (>= 2.35)
+Recommends: libnotify-bin
+Filename: pool/main/nicontrol_0.3.2-1_amd64.deb
+Size: 3475928
+MD5sum: 99a65c5f0c1b3775c32e603aa0d104bc
+SHA1: b3fc15f409ee6517f18b437052549e69bc0e9562
+SHA256: 53e87365e94254f5fff2df37e5c5138abf7aa0b83a5074e1dade3b0c40303438
+Section: utils
+Priority: optional
+Description: Open-source Control Center & System Tray for Nitro laptops on Linux (Dark
+ Crystal Blue Edition)
+ Unofficial, community-developed Control Center & System Tray for Nitro laptops
+ on Linux. Provides power mode switching (Auto / Turbo / Fan Curve),
+ fine-grained manual fan control, and live CPU/GPU telemetry.
+
