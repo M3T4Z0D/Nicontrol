@@ -4,7 +4,7 @@ use crate::hardware::{
     read_telemetry, reapply_saved_mode, CpuSampler, PowerMode, Telemetry,
 };
 use crate::i18n::{load_lang, strings};
-use crate::updater::{check_for_update, open_url, UpdateInfo};
+use crate::updater::{check_for_update, prompt_and_install_update, UpdateInfo, CURRENT_VERSION};
 use ksni::blocking::TrayMethods;
 use ksni::{Icon, MenuItem, Tray};
 use std::fs;
@@ -281,18 +281,38 @@ impl Tray for NitroTray {
 
         let mut items: Vec<MenuItem<Self>> = Vec::new();
         if let Some(upd) = update_info {
-            let url = upd.release_url;
             items.push(
                 StandardItem {
-                    label: format!("{}: {} ({})", s.update_available, upd.latest_version, s.update_download),
+                    label: format!(
+                        "{}: {} ({})",
+                        s.update_available, upd.latest_version, s.update_click_install
+                    ),
                     icon_name: "software-update-available".to_string(),
-                    activate: Box::new(move |_| open_url(&url)),
+                    activate: Box::new(move |_| {
+                        let upd_clone = upd.clone();
+                        thread::spawn(move || {
+                            prompt_and_install_update(
+                                upd_clone,
+                                resolve_exe_path(),
+                                tray_pid_path(),
+                            );
+                        });
+                    }),
                     ..Default::default()
                 }
                 .into(),
             );
-            items.push(MenuItem::Separator);
+        } else {
+            items.push(
+                StandardItem {
+                    label: format!("{} (v{})", s.update_up_to_date, CURRENT_VERSION),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
         }
+        items.push(MenuItem::Separator);
 
         items.extend([
             StandardItem {

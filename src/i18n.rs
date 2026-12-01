@@ -141,6 +141,11 @@ pub struct Strings {
 
     pub update_available: &'static str,
     pub update_download: &'static str,
+    pub update_up_to_date: &'static str,
+    pub update_click_install: &'static str,
+    pub update_confirm_body: &'static str,
+    pub update_success: &'static str,
+    pub update_failed: &'static str,
 
     pub footer_disclaimer: &'static str,
 }
@@ -224,6 +229,11 @@ const EN_STRINGS: Strings = Strings {
 
     update_available: "New update available",
     update_download: "Download Release",
+    update_up_to_date: "Up to date",
+    update_click_install: "Click to update",
+    update_confirm_body: "Do you want to download and install Nicontrol",
+    update_success: "Nicontrol updated successfully! Restarting tray...",
+    update_failed: "Automatic update failed. Opening release page...",
 
     footer_disclaimer: "Unofficial community open-source tool (not affiliated with Acer Inc.). Use at your own risk.",
 };
@@ -307,6 +317,11 @@ const PT_BR_STRINGS: Strings = Strings {
 
     update_available: "Nova atualização disponível",
     update_download: "Baixar Release",
+    update_up_to_date: "Atualizações em dia",
+    update_click_install: "Clique para atualizar",
+    update_confirm_body: "Deseja baixar e instalar a atualização do Nicontrol",
+    update_success: "Nicontrol atualizado com sucesso! Reiniciando bandeja...",
+    update_failed: "Falha na atualização automática. Abrindo página da release...",
 
     footer_disclaimer: "Projeto open-source comunitário e não oficial (sem afiliação com a Acer Inc.). Use por sua conta e risco.",
 };
