@@ -67,3 +67,7 @@ pub fn set_kbd_brightness(_brightness: u32) -> Result<(), String> {
 pub fn is_gamemode_active() -> bool {
     false
 }
+
+pub fn check_hardware_health() -> Option<String> {
+    None
+}

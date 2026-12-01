@@ -1,8 +1,8 @@
 use crate::hardware::{
-    apply_auto, apply_curve_mode, apply_manual_fans, apply_turbo, detect_hardware_info,
-    get_battery_limit_state, get_kbd_backlight_state, is_auto_game_enabled, is_autostart_enabled,
-    load_curve, load_saved_mode, pct_to_raw, raw_to_pct, read_telemetry, save_curve,
-    set_auto_game_enabled, set_autostart, set_battery_limit_80, set_kbd_brightness,
+    apply_auto, apply_curve_mode, apply_manual_fans, apply_turbo, check_hardware_health,
+    detect_hardware_info, get_battery_limit_state, get_kbd_backlight_state, is_auto_game_enabled,
+    is_autostart_enabled, load_curve, load_saved_mode, pct_to_raw, raw_to_pct, read_telemetry,
+    save_curve, set_auto_game_enabled, set_autostart, set_battery_limit_80, set_kbd_brightness,
     state_file_path, BatteryLimitState, CpuSampler, FanCurve, HardwareInfo, KbdBacklightState,
     PowerMode, Telemetry,
 };
@@ -38,6 +38,7 @@ struct SharedGuiData {
     synced_mode: PowerMode,
     telemetry: Telemetry,
     update_info: Option<UpdateInfo>,
+    health_warning: Option<String>,
     cpu_usage_hist: VecDeque<f64>,
     gpu_usage_hist: VecDeque<f64>,
     gpu_power_hist: VecDeque<f64>,
@@ -88,6 +89,7 @@ impl NitroApp {
             synced_mode: initial_mode,
             telemetry: initial_tel,
             update_info: None,
+            health_warning: check_hardware_health(),
             cpu_usage_hist: VecDeque::from(vec![init_cpu_u; HISTORY_LEN]),
             gpu_usage_hist: VecDeque::from(vec![init_gpu_u; HISTORY_LEN]),
             gpu_power_hist: VecDeque::from(vec![init_gpu_p; HISTORY_LEN]),
@@ -107,24 +109,36 @@ impl NitroApp {
         let shared_bg = Arc::clone(&shared);
         let ctx_bg = cc.egui_ctx.clone();
         let vis_bg = Arc::clone(&visible_flag);
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(1));
-            if !vis_bg.load(Ordering::Relaxed) {
-                continue;
+        thread::spawn(move || {
+            let mut tick: u32 = 0;
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                if !vis_bg.load(Ordering::Relaxed) {
+                    continue;
+                }
+                tick = tick.wrapping_add(1);
+                let tel = read_telemetry(&mut sampler);
+                let mode_from_disk = load_saved_mode();
+                let health = if tick.is_multiple_of(5) {
+                    Some(check_hardware_health())
+                } else {
+                    None
+                };
+                {
+                    let mut data = shared_bg.lock().unwrap();
+                    push_sample(&mut data.cpu_usage_hist, tel.cpu_usage_pct.unwrap_or(0.0) as f64);
+                    push_sample(&mut data.gpu_usage_hist, tel.gpu_usage_pct.unwrap_or(0.0) as f64);
+                    push_sample(&mut data.gpu_power_hist, tel.gpu_power_w.unwrap_or(0.0) as f64);
+                    push_sample(&mut data.cpu_temp_hist, tel.cpu_temp_c.unwrap_or(0) as f64);
+                    push_sample(&mut data.gpu_temp_hist, tel.gpu_temp_c.unwrap_or(0) as f64);
+                    data.telemetry = tel;
+                    data.synced_mode = mode_from_disk;
+                    if let Some(h) = health {
+                        data.health_warning = h;
+                    }
+                }
+                ctx_bg.request_repaint();
             }
-            let tel = read_telemetry(&mut sampler);
-            let mode_from_disk = load_saved_mode();
-            {
-                let mut data = shared_bg.lock().unwrap();
-                push_sample(&mut data.cpu_usage_hist, tel.cpu_usage_pct.unwrap_or(0.0) as f64);
-                push_sample(&mut data.gpu_usage_hist, tel.gpu_usage_pct.unwrap_or(0.0) as f64);
-                push_sample(&mut data.gpu_power_hist, tel.gpu_power_w.unwrap_or(0.0) as f64);
-                push_sample(&mut data.cpu_temp_hist, tel.cpu_temp_c.unwrap_or(0) as f64);
-                push_sample(&mut data.gpu_temp_hist, tel.gpu_temp_c.unwrap_or(0) as f64);
-                data.telemetry = tel;
-                data.synced_mode = mode_from_disk;
-            }
-            ctx_bg.request_repaint();
         });
 
         Self {
@@ -725,12 +739,13 @@ impl eframe::App for NitroApp {
             return;
         }
 
-        let (synced_mode, tel, update_info, cpu_hist, gpu_hist, power_hist, cpu_t_hist, gpu_t_hist) = {
+        let (synced_mode, tel, update_info, health_warning, cpu_hist, gpu_hist, power_hist, cpu_t_hist, gpu_t_hist) = {
             let d = self.shared.lock().unwrap();
             (
                 d.synced_mode,
                 d.telemetry.clone(),
                 d.update_info.clone(),
+                d.health_warning.clone(),
                 d.cpu_usage_hist.clone(),
                 d.gpu_usage_hist.clone(),
                 d.gpu_power_hist.clone(),
@@ -856,6 +871,22 @@ impl eframe::App for NitroApp {
                                         },
                                     );
                                 });
+                            });
+                        ui.add_space(10.0);
+                    }
+
+                    if let Some(warn) = &health_warning {
+                        egui::Frame::NONE
+                            .fill(Color32::from_rgba_premultiplied(72, 34, 12, 235))
+                            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(251, 146, 60)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(format!("[!] {warn}"))
+                                        .size(12.0)
+                                        .color(Color32::from_rgb(254, 215, 170)),
+                                );
                             });
                         ui.add_space(10.0);
                     }

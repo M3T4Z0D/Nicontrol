@@ -587,3 +587,65 @@ pub fn read_telemetry(cpu_sampler: &mut CpuSampler) -> Telemetry {
 
     tel
 }
+
+fn has_ec_module_in_other_kernel(current_kver: &str) -> bool {
+    let Ok(entries) = fs::read_dir("/lib/modules") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy() == current_kver {
+            continue;
+        }
+        let p = entry.path();
+        if p.join("extra/acer_nitro_gaming_driver2.ko").exists()
+            || p.join("extra/acer_nitro_gaming_driver2.ko.zst").exists()
+            || p.join("extra/acer_nitro_gaming_driver2.ko.xz").exists()
+            || p.join("updates/dkms/acer_nitro_gaming_driver2.ko").exists()
+            || p.join("updates/dkms/acer_nitro_gaming_driver2.ko.zst").exists()
+            || p.join("updates/dkms/acer_nitro_gaming_driver2.ko.xz").exists()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn check_hardware_health() -> Option<String> {
+    let lang = load_lang();
+    let turbo = Path::new("/dev/turbo");
+    if turbo.exists() {
+        let writable = fs::OpenOptions::new().write(true).open(turbo).is_ok();
+        if !writable {
+            return Some(match lang {
+                Lang::PtBr => "Sem permissão de escrita em /dev/turbo. Aplique a regra udev (/etc/udev/rules.d/99-nicontrol.rules) e rode: sudo udevadm trigger".to_string(),
+                Lang::En => "No write permission on /dev/turbo. Install the udev rule (/etc/udev/rules.d/99-nicontrol.rules) and run: sudo udevadm trigger".to_string(),
+            });
+        }
+        return None;
+    }
+
+    if find_linuwu_thermal_path().is_some() || Path::new(PLATFORM_PROFILE_PATH).exists() {
+        return None;
+    }
+
+    let kver = fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+
+    if has_ec_module_in_other_kernel(&kver) {
+        return Some(match lang {
+            Lang::PtBr => format!(
+                "Driver EC ausente no kernel {kver} (/dev/turbo não encontrado). O kernel foi atualizado — rode ./install.sh para recompilar/registrar via DKMS."
+            ),
+            Lang::En => format!(
+                "EC driver missing on kernel {kver} (/dev/turbo not found). Your kernel updated — run ./install.sh to rebuild/register via DKMS."
+            ),
+        });
+    }
+
+    Some(match lang {
+        Lang::PtBr => "Nenhuma interface EC (/dev/turbo) ou platform_profile encontrada. Verifique se o driver acer_nitro_gaming_driver2 está carregado.".to_string(),
+        Lang::En => "No EC interface (/dev/turbo) or platform_profile found. Check that acer_nitro_gaming_driver2 is loaded.".to_string(),
+    })
+}

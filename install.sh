@@ -92,13 +92,42 @@ install_udev_rule() {
     echo "Installed udev rule to /etc/udev/rules.d/99-nicontrol.rules."
 }
 
+install_ec_driver_dkms() {
+    local driver_dir="$1"
+    local kver="$2"
+    local dkms_src="/usr/src/acer-nitro-gaming-driver2-1.0"
+
+    sudo mkdir -p "$dkms_src"
+    sudo cp -r "$driver_dir"/* "$dkms_src/"
+    sudo tee "$dkms_src/dkms.conf" >/dev/null <<'EOF'
+PACKAGE_NAME="acer-nitro-gaming-driver2"
+PACKAGE_VERSION="1.0"
+BUILT_MODULE_NAME[0]="acer_nitro_gaming_driver2"
+DEST_MODULE_LOCATION[0]="/extra"
+MAKE[0]="make -C /lib/modules/${kernelver}/build M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build modules"
+CLEAN="make -C /lib/modules/${kernelver}/build M=${dkms_tree}/${PACKAGE_NAME}/${PACKAGE_VERSION}/build clean"
+AUTOINSTALL="yes"
+EOF
+
+    if ! dkms status -m acer-nitro-gaming-driver2 -v 1.0 2>/dev/null | grep -q "acer-nitro-gaming-driver2"; then
+        sudo dkms add -m acer-nitro-gaming-driver2 -v 1.0
+    fi
+    sudo dkms build -m acer-nitro-gaming-driver2 -v 1.0 -k "$kver"
+    sudo dkms install -m acer-nitro-gaming-driver2 -v 1.0 -k "$kver"
+    echo "acer_nitro_gaming_driver2" | sudo tee /etc/modules-load.d/acer_nitro_gaming_driver2.conf >/dev/null
+    sudo modprobe acer_nitro_gaming_driver2
+    install_udev_rule || true
+    echo "Driver registered with DKMS and loaded for $kver."
+}
+
 check_and_fix_ec_driver() {
     local kver
     kver="$(uname -r)"
 
     if [ ! -e /dev/turbo ]; then
         echo ""
-        if compgen -G "/lib/modules/*/extra/acer_nitro_gaming_driver2.ko*" >/dev/null 2>&1; then
+        if compgen -G "/lib/modules/*/extra/acer_nitro_gaming_driver2.ko*" >/dev/null 2>&1 \
+            || compgen -G "/lib/modules/*/updates/dkms/acer_nitro_gaming_driver2.ko*" >/dev/null 2>&1; then
             echo "[!] EC driver notice: /dev/turbo is missing on kernel $kver."
             echo "    acer_nitro_gaming_driver2 was found in an older kernel, which usually means"
             echo "    your system updated its kernel and the module needs to be rebuilt for $kver."
@@ -114,28 +143,31 @@ check_and_fix_ec_driver() {
         if [ -n "$driver_dir" ] && [ -d "/lib/modules/$kver/build" ]; then
             echo "    Found driver source at: $driver_dir"
             if [ -t 0 ]; then
-                read -r -p "Rebuild, install, and load acer_nitro_gaming_driver2 for $kver now? [y/N] " ans
-                if [[ "$ans" =~ ^[YySs]$ ]]; then
-                    make -C "$driver_dir" clean
-                    make -C "$driver_dir"
-                    sudo mkdir -p "/lib/modules/$kver/extra"
-                    sudo cp "$driver_dir/acer_nitro_gaming_driver2.ko" "/lib/modules/$kver/extra/"
-                    sudo depmod -a
-                    echo "acer_nitro_gaming_driver2" | sudo tee /etc/modules-load.d/acer_nitro_gaming_driver2.conf >/dev/null
-                    sudo modprobe acer_nitro_gaming_driver2
-                    install_udev_rule || true
-                    echo "Driver rebuilt and loaded successfully."
+                if command -v dkms >/dev/null 2>&1; then
+                    read -r -p "Register & install acer_nitro_gaming_driver2 via DKMS for $kver (auto-rebuilds on future kernel updates)? [y/N] " ans
+                    if [[ "$ans" =~ ^[YySs]$ ]]; then
+                        install_ec_driver_dkms "$driver_dir" "$kver"
+                    else
+                        echo "    Skipped DKMS setup."
+                    fi
                 else
-                    echo "    Skipped. You can run manually:"
-                    echo "      make -C \"$driver_dir\" clean && make -C \"$driver_dir\""
-                    echo "      sudo mkdir -p \"/lib/modules/$kver/extra\" && sudo cp \"$driver_dir/acer_nitro_gaming_driver2.ko\" \"/lib/modules/$kver/extra/\""
-                    echo "      sudo depmod -a && sudo modprobe acer_nitro_gaming_driver2"
+                    read -r -p "Rebuild, install, and load acer_nitro_gaming_driver2 for $kver now? [y/N] " ans
+                    if [[ "$ans" =~ ^[YySs]$ ]]; then
+                        make -C "$driver_dir" clean
+                        make -C "$driver_dir"
+                        sudo mkdir -p "/lib/modules/$kver/extra"
+                        sudo cp "$driver_dir/acer_nitro_gaming_driver2.ko" "/lib/modules/$kver/extra/"
+                        sudo depmod -a
+                        echo "acer_nitro_gaming_driver2" | sudo tee /etc/modules-load.d/acer_nitro_gaming_driver2.conf >/dev/null
+                        sudo modprobe acer_nitro_gaming_driver2
+                        install_udev_rule || true
+                        echo "Driver rebuilt and loaded successfully."
+                    else
+                        echo "    Skipped."
+                    fi
                 fi
             else
-                echo "    Run manually to rebuild for $kver:"
-                echo "      make -C \"$driver_dir\" clean && make -C \"$driver_dir\""
-                echo "      sudo mkdir -p \"/lib/modules/$kver/extra\" && sudo cp \"$driver_dir/acer_nitro_gaming_driver2.ko\" \"/lib/modules/$kver/extra/\""
-                echo "      sudo depmod -a && sudo modprobe acer_nitro_gaming_driver2"
+                echo "    Run interactively (./install.sh) or build manually for $kver from $driver_dir."
             fi
         elif [ -n "$driver_dir" ]; then
             echo "    Driver source found at $driver_dir, but kernel headers (/lib/modules/$kver/build) are missing."

@@ -5,17 +5,17 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use linux::{
-    apply_auto, apply_curve_fans_pct, apply_manual_fans, apply_turbo, detect_hardware_info,
-    get_battery_limit_state, get_kbd_backlight_state, is_autostart_enabled, is_gamemode_active,
-    notify, read_telemetry, reapply_saved_mode, set_autostart, set_battery_limit_80,
-    set_kbd_brightness, CpuSampler,
+    apply_auto, apply_curve_fans_pct, apply_manual_fans, apply_turbo, check_hardware_health,
+    detect_hardware_info, get_battery_limit_state, get_kbd_backlight_state, is_autostart_enabled,
+    is_gamemode_active, notify, read_telemetry, reapply_saved_mode, set_autostart,
+    set_battery_limit_80, set_kbd_brightness, CpuSampler,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    apply_auto, apply_curve_fans_pct, apply_manual_fans, apply_turbo, detect_hardware_info,
-    get_battery_limit_state, get_kbd_backlight_state, is_autostart_enabled, is_gamemode_active,
-    notify, read_telemetry, reapply_saved_mode, set_autostart, set_battery_limit_80,
-    set_kbd_brightness, CpuSampler,
+    apply_auto, apply_curve_fans_pct, apply_manual_fans, apply_turbo, check_hardware_health,
+    detect_hardware_info, get_battery_limit_state, get_kbd_backlight_state, is_autostart_enabled,
+    is_gamemode_active, notify, read_telemetry, reapply_saved_mode, set_autostart,
+    set_battery_limit_80, set_kbd_brightness, CpuSampler,
 };
 
 use crate::i18n::{load_lang, strings, Lang};

@@ -4,6 +4,7 @@ use crate::hardware::{
     read_telemetry, reapply_saved_mode, CpuSampler, PowerMode, Telemetry,
 };
 use crate::i18n::{load_lang, strings};
+use crate::updater::{check_for_update, open_url, UpdateInfo};
 use ksni::blocking::TrayMethods;
 use ksni::{Icon, MenuItem, Tray};
 use std::fs;
@@ -99,6 +100,7 @@ fn close_gui_if_running() {
 struct TrayState {
     mode: PowerMode,
     telemetry: Telemetry,
+    update_info: Option<UpdateInfo>,
 }
 
 struct NitroTray {
@@ -113,7 +115,8 @@ fn open_gui_window() {
 }
 
 /// Generates a 22x22 ARGB32 "N" crystal badge icon following the Dark Crystal Blue theme.
-fn build_crystal_icon(mode: PowerMode) -> Icon {
+/// Draws an emerald update indicator dot in the top-right corner when a new version is available.
+fn build_crystal_icon(mode: PowerMode, has_update: bool) -> Icon {
     const SIZE: i32 = 22;
     let (bg_r, bg_g, bg_b, ring_r, ring_g, ring_b) = match mode {
         // Dark Crystal Navy (Subtle / Auto)
@@ -160,6 +163,20 @@ fn build_crystal_icon(mode: PowerMode) -> Icon {
             } else {
                 data.extend_from_slice(&[0, 0, 0, 0]);
             }
+
+            if has_update {
+                let udx = x as f32 - 17.0;
+                let udy = y as f32 - 4.5;
+                let udist = (udx * udx + udy * udy).sqrt();
+                let idx = ((y * SIZE + x) * 4) as usize;
+                if udist <= 2.6 {
+                    // Bright emerald notification dot (#22c55e)
+                    data[idx..idx + 4].copy_from_slice(&[255, 0x22, 0xc5, 0x5e]);
+                } else if udist <= 3.7 {
+                    // Dark rim for contrast
+                    data[idx..idx + 4].copy_from_slice(&[255, 0x07, 0x0b, 0x13]);
+                }
+            }
         }
     }
 
@@ -183,7 +200,7 @@ impl Tray for NitroTray {
 
     fn icon_pixmap(&self) -> Vec<Icon> {
         let st = self.state.lock().unwrap();
-        vec![build_crystal_icon(st.mode)]
+        vec![build_crystal_icon(st.mode, st.update_info.is_some())]
     }
 
     fn tool_tip(&self) -> ksni::ToolTip {
@@ -206,9 +223,14 @@ impl Tray for NitroTray {
             .map(|w| format!("{w:.0}W"))
             .unwrap_or_else(|| "--".to_string());
 
+        let mut desc = format!("CPU: {cpu}  |  GPU: {gpu} ({watts})\n{}", s.tray_tooltip_hint);
+        if let Some(upd) = &st.update_info {
+            desc.push_str(&format!("\n{}: {}", s.update_available, upd.latest_version));
+        }
+
         ksni::ToolTip {
             title: format!("Nicontrol — {}", st.mode.label(lang)),
-            description: format!("CPU: {cpu}  |  GPU: {gpu} ({watts})\n{}", s.tray_tooltip_hint),
+            description: desc,
             icon_name: String::new(),
             icon_pixmap: vec![],
         }
@@ -254,9 +276,25 @@ impl Tray for NitroTray {
             format!("{gpu_str} ({power_str})")
         };
         let sensors_label = format!("CPU: {cpu_str}  |  GPU: {gpu_info}");
+        let update_info = st.update_info.clone();
         drop(st);
 
-        vec![
+        let mut items: Vec<MenuItem<Self>> = Vec::new();
+        if let Some(upd) = update_info {
+            let url = upd.release_url;
+            items.push(
+                StandardItem {
+                    label: format!("{}: {} ({})", s.update_available, upd.latest_version, s.update_download),
+                    icon_name: "software-update-available".to_string(),
+                    activate: Box::new(move |_| open_url(&url)),
+                    ..Default::default()
+                }
+                .into(),
+            );
+            items.push(MenuItem::Separator);
+        }
+
+        items.extend([
             StandardItem {
                 label: s.tray_open_gui.to_string(),
                 icon_name: "nicontrol".to_string(),
@@ -363,7 +401,8 @@ impl Tray for NitroTray {
                 ..Default::default()
             }
             .into(),
-        ]
+        ]);
+        items
     }
 }
 
@@ -389,6 +428,7 @@ pub fn run_tray() {
     let state = Arc::new(Mutex::new(TrayState {
         mode: load_saved_mode(),
         telemetry: initial_tel,
+        update_info: None,
     }));
 
     let tray = NitroTray {
@@ -405,6 +445,16 @@ pub fn run_tray() {
             std::process::exit(1);
         }
     };
+
+    let state_upd = Arc::clone(&state);
+    let handle_upd = handle.clone();
+    thread::spawn(move || loop {
+        if let Some(info) = check_for_update() {
+            state_upd.lock().unwrap().update_info = Some(info);
+            handle_upd.update(|_| {});
+        }
+        thread::sleep(Duration::from_secs(6 * 3600));
+    });
 
     let state_bg = Arc::clone(&state);
     thread::spawn(move || {
